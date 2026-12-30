@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { AddForm } from "./add-form";
 import { DeleteButton } from "./delete-button";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, GUESTS, PRESET_ITEMS, type CategoryId, type Entry } from "@/lib/categories";
 import { listEntries } from "@/lib/store";
 
 export default function Home() {
@@ -13,18 +13,49 @@ export default function Home() {
         <p className="mt-2 text-zinc-500">Inscris-toi et dis ce que tu ramènes.</p>
       </header>
 
-      <AddForm />
-
-      <Suspense fallback={<p className="mt-10 text-sm text-zinc-400">Chargement…</p>}>
-        <Contributions />
+      <Suspense
+        fallback={
+          <>
+            <AddForm names={GUESTS} items={PRESET_ITEMS} />
+            <p className="mt-10 text-sm text-zinc-400">Chargement…</p>
+          </>
+        }
+      >
+        <Party />
       </Suspense>
     </main>
   );
 }
 
-async function Contributions() {
+async function Party() {
   await connection();
   const entries = await listEntries();
+  return (
+    <>
+      <AddForm {...suggestions(entries)} />
+      <Contributions entries={entries} />
+    </>
+  );
+}
+
+// The preset lists, plus every name and item already added (case-insensitive, presets win).
+function suggestions(entries: Entry[]) {
+  const names = new Map(GUESTS.map((n) => [n.toLowerCase(), n]));
+  const items = new Map<string, { label: string; category: CategoryId }>(
+    PRESET_ITEMS.map((i) => [i.label.toLowerCase(), i])
+  );
+  for (const e of entries) {
+    if (!names.has(e.name.toLowerCase())) names.set(e.name.toLowerCase(), e.name);
+    if (!items.has(e.item.toLowerCase())) items.set(e.item.toLowerCase(), { label: e.item, category: e.category });
+  }
+  const byLabel = (a: string, b: string) => a.localeCompare(b, "fr");
+  return {
+    names: [...names.values()].sort(byLabel),
+    items: [...items.values()],
+  };
+}
+
+function Contributions({ entries }: { entries: Entry[] }) {
   const guests = new Set(entries.map((e) => e.name.toLowerCase())).size;
 
   if (entries.length === 0) {

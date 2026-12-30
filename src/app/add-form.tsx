@@ -1,23 +1,30 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { addContribution, type FormState } from "./actions";
-import { PickOrType } from "./pick-or-type";
-import { CATEGORIES, GUESTS, MAX_QUANTITY, PRESET_ITEMS, type CategoryId } from "@/lib/categories";
+import { Combobox } from "./combobox";
+import { CATEGORIES, MAX_QUANTITY, type CategoryId } from "@/lib/categories";
 
 const initialState: FormState = { ok: false, message: "" };
 const NAME_KEY = "nouvel-an-macabre:name";
-const ITEM_LABELS = PRESET_ITEMS.map((i) => i.label);
 
-export function AddForm() {
+export function AddForm({
+  names,
+  items,
+}: {
+  names: string[];
+  // Item suggestions, each with the category it goes in.
+  items: { label: string; category: CategoryId }[];
+}) {
   const [state, formAction, pending] = useActionState(addContribution, initialState);
+  const formRef = useRef<HTMLFormElement>(null);
+  const itemRef = useRef<HTMLInputElement>(null);
   // All fields are controlled so React's automatic form reset doesn't wipe them.
   const [name, setName] = useState("");
   const [item, setItem] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [category, setCategory] = useState<CategoryId>(CATEGORIES[0].id);
-  // Bumped after each add so the item picker goes back to the list.
-  const [itemKey, setItemKey] = useState(0);
 
   // Remember the guest's name between visits.
   useEffect(() => {
@@ -32,36 +39,47 @@ export function AddForm() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to the server's answer
     setItem("");
     setQuantity(1);
-    setItemKey((k) => k + 1);
+    itemRef.current?.focus();
   }, [state]);
 
-  function chooseItem(value: string) {
+  function changeItem(value: string) {
     setItem(value);
-    const preset = PRESET_ITEMS.find((i) => i.label === value);
-    if (preset) setCategory(preset.category);
+    const known = items.find((i) => i.label.toLowerCase() === value.trim().toLowerCase());
+    if (known) setCategory(known.category);
   }
 
   return (
-    <form action={formAction} onSubmit={() => localStorage.setItem(NAME_KEY, name.trim())} className="space-y-3">
+    <form
+      ref={formRef}
+      action={formAction}
+      onSubmit={() => localStorage.setItem(NAME_KEY, name.trim())}
+      className="space-y-3"
+    >
       <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto]">
-        <PickOrType
+        <Combobox
           name="name"
           label="Ton nom"
           placeholder="Ton nom"
-          options={GUESTS}
+          options={names}
           value={name}
           onChange={setName}
+          onEnter={() => itemRef.current?.focus()}
           maxLength={40}
         />
-        <PickOrType
-          key={itemKey}
+        <Combobox
           name="item"
           label="Ce que tu ramènes"
           placeholder="Ce que tu ramènes"
-          options={ITEM_LABELS}
+          options={items.map((i) => i.label)}
           value={item}
-          onChange={chooseItem}
+          onChange={changeItem}
+          onEnter={(value) => {
+            // Commit the picked suggestion to the DOM before submitting.
+            flushSync(() => changeItem(value));
+            formRef.current?.requestSubmit();
+          }}
           maxLength={80}
+          inputRef={itemRef}
         />
         <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <input type="hidden" name="quantity" value={quantity} />
